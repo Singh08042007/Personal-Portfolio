@@ -1,0 +1,34 @@
+name: Keep Backend Warm
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping-backend:
+    name: Ping Render Health Endpoint
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      BACKEND_HEALTH_URL: ${{ secrets.BACKEND_HEALTH_URL }}
+    steps:
+      - name: Ping /api/v1/health
+        run: |
+          if [ -z "$BACKEND_HEALTH_URL" ]; then
+            echo "BACKEND_HEALTH_URL secret is not configured yet. Skipping ping cleanly."
+            exit 0
+          fi
+
+          case "$BACKEND_HEALTH_URL" in
+            https://*) ;;
+            *)
+              echo "ERROR: BACKEND_HEALTH_URL must begin with https://"
+              exit 1
+              ;;
+          esac
+
+          curl --fail --silent --show-error --max-time 45 --retry 2 --retry-delay 5 "$BACKEND_HEALTH_URL" >/dev/null
+          echo "Backend health check succeeded."

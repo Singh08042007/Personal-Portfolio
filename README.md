@@ -1,76 +1,131 @@
-# Futuristic Personal Portfolio & Administrative Dashboard
+# Deepinder Singh — Executive Portfolio & Admin Studio
 
-A high-fidelity, premium personal portfolio and dynamic administrative hub built using the **Stitch Aetheric Flux (Obsidian Neon)** design system. It is engineered to represent the intersection of artificial intelligence and systems design.
-
----
-
-## 🌟 Key Features
-
-*   🌌 **Aetheric Flux Aesthetics:** Immersive dark command-center theme featuring glassmorphism, 1px top-left border highlights simulating light leaks, and dynamic background pulsing ambient glow meshes.
-*   📊 **Asymmetric Hero Dashboard:** An interactive dual-panel grid that displays active node indicators alongside a macOS-styled simulated IDE terminal readout with syntax-highlighted profile specifications.
-*   📂 **Bento Expertise Grid:** Fully responsive grid displaying languages, AI specializations, data tools, and leadership highlights with hover-reflection sheen animations.
-*   ⏳ **Dynamic Operational Timeline:** Database-backed, chronological timeline of experiences and associations alternating custom cyan and purple border states.
-*   🏆 **Competitive Achievements:** Dynamic showcase of competitive milestones, hackathons, and certifications with certificate lightboxes.
-*   🔒 **Hidden Security Gate:** A completely hidden admin dashboard access mechanism: clicking the `"next generation"` phrase exactly 5 times redirects the user to the auth portal.
-*   🛠️ **Admin Management Terminal:** Rich administration portal supporting operational timeline CRUD management, visitor metrics tracking, and avatar portrait customization with direct URL saves and local file uploads.
+A dual-theme personal portfolio, Zanqir venture showcase, and hardened SaaS Admin Studio built with **Next.js 14 (App Router, TypeScript, Tailwind CSS)** and a dedicated **Rust (Axum)** security gateway backend.
 
 ---
 
-## 🛠️ Technology Stack
+## Architecture Overview
 
-*   **Framework:** [Next.js 14](https://nextjs.org/) (React, App Router, TypeScript)
-*   **Styling:** [Tailwind CSS](https://tailwindcss.com/) & Vanilla CSS variables
-*   **Database & Auth:** [Supabase](https://supabase.com/) (PostgreSQL, Row Level Security, Auth Services, Storage Buckets)
-*   **Design Tokens:** Inspired by the Stitch Design System
+- **Design System (Stitch Dual-Theme):**
+  - **Light Mode (*Architectural Daylight*):** Warm alabaster canvas, pure elevated surfaces, hairline slate borders, and WCAG AA ocean-blue / violet accents.
+  - **Dark Mode (*Aetheric Precision*):** Deep obsidian canvas, layered slate surfaces, electric cyan-teal / royal violet accents, and flicker-free pre-hydration theme persistence (`ds-theme` in `localStorage` with `prefers-color-scheme` fallback).
+  - Self-hosted typography via `next/font/google`: `Plus Jakarta Sans`, `Inter`, and `JetBrains Mono`.
+- **Zero Client-Side Supabase Exposure:**
+  - The browser never imports `@supabase/supabase-js` or holds Supabase tokens in `localStorage` / JS-readable cookies.
+  - Next.js `rewrites()` proxies `/api/v1/:path*` to the internal Rust Axum API (`API_INTERNAL_URL`, default `http://127.0.0.1:8080`), keeping auth and CSRF cookies strictly first-party same-origin.
+- **Hardened Rust Axum Backend (`backend/`):**
+  - Live `HttpOnly` session cookies (`ds_access_token`, `ds_refresh_token`) verified against Supabase Auth plus a fail-closed `ADMIN_ALLOWED_EMAILS` allowlist.
+  - Double-submit constant-time CSRF (`ds_csrf_token` + `X-CSRF-Token`) and `Origin`/`Referer` enforcement on all mutating admin/auth endpoints.
+  - Magic-byte verified image uploads (`POST /api/v1/admin/upload`: PNG, JPEG, WebP, GIF <= 5 MB; SVG/HTML/script blocked; random UUID paths).
+  - Proxy-aware sliding-window per-IP rate limiting (`TRUSTED_PROXIES`), PostgREST filter-injection guards, strict `http(s)` URL validation, and silent contact honeypot protection.
+- **Server-Side Route Protection (`src/middleware.ts`):**
+  - Protects `/admin` and `/admin/:path*` by verifying `ds_access_token` live against `${API_INTERNAL_URL}/api/v1/auth/session` before serving any admin page payload.
+  - Applies `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow` to `/admin` and `/login`.
 
 ---
 
-## 🚀 Setup & Local Development
+## Technology Stack
+
+- **Frontend:** Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, `lucide-react`, `recharts`
+- **Backend API:** Rust, Axum, Tokio, Reqwest, Tower HTTP (`backend/`)
+- **Data & Storage (Server-Side Only):** Supabase PostgreSQL + Supabase Auth + `gallery-images` Storage bucket
+
+---
+
+## Local Development Setup
 
 ### Prerequisites
-- Node.js (v18.x or later)
-- NPM or PNPM
 
-### 1. Clone the repository
-```bash
-git clone https://github.com/Singh08042007/Personal-Portfolio.git
-cd Personal-Portfolio
-```
+- Node.js 18+ and npm
+- Rust toolchain (`cargo`, `rustc`) — on Windows, Visual Studio C++ Build Tools (MSVC)
+- A configured Supabase project (tables created via `supabase/schema.sql`)
 
-### 2. Configure Environment Variables
-Create a `.env.local` file in the root directory and populate it with your Supabase credentials:
+### 1. Configure Environment Variables
+
+Never commit `.env.local` or `backend/.env` to source control.
+
+#### Root `.env.local` (Next.js server & backend fallback)
 ```env
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_public_key
-SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
+# Internal URL used by Next.js Server Components, middleware, and /api/v1 rewrites
+API_INTERNAL_URL=http://127.0.0.1:8080
+
+# Optional: set to "true" behind HTTPS production deployments (auto-enabled on Vercel)
+# to include CSP `upgrade-insecure-requests` without breaking local `next start` over HTTP
+ENABLE_HTTPS_HEADERS=false
+
+# Server-side Supabase settings (used by the Rust backend; never used in browser code)
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_ANON_KEY=your-supabase-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
 ```
 
-### 3. Database Migration & Seed
-1. Head to your **Supabase Dashboard -> SQL Editor**.
-2. Copy the contents of the DDL file: [`supabase/schema.sql`](supabase/schema.sql).
-3. Execute the SQL script to create tables (`contacts`, `gallery`, `certifications`, `projects`, `achievements`, `timeline`, `profile`, `page_views`, `project_views`), configure RLS policies, set up storage buckets, and insert default seeds.
+#### Backend `backend/.env` (copy from `backend/.env.example`)
+```env
+HOST=0.0.0.0
+PORT=8080
 
-### 4. Install Dependencies & Start Server
+# Supabase credentials (also falls back automatically to ../.env.local)
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_ANON_KEY=your-supabase-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
+
+# Allowed origins for CORS and Origin/Referer validation
+CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+
+# REQUIRED (fail-closed): comma-separated admin email allowlist
+ADMIN_ALLOWED_EMAILS=your-admin-email@example.com
+ADMIN_ALLOW_ANY_AUTH_USER=false
+
+# Cookie Secure flag mode: auto | true | false
+COOKIE_SECURE=auto
+
+# Trusted reverse-proxy IPs/CIDRs (default matches local Next.js rewrites proxy)
+TRUSTED_PROXIES=127.0.0.1,::1
+
+RUST_LOG=portfolio_backend=info,tower_http=info
+```
+
+### 2. Start the Rust Backend API
+
+**Windows (PowerShell):**
+```powershell
+.\backend\run-dev.ps1
+```
+
+**macOS / Linux (or directly with Cargo):**
+```bash
+cd backend
+cargo run
+```
+
+Verify the backend health probe at `http://127.0.0.1:8080/api/v1/health`.
+
+### 3. Install Dependencies & Start Next.js Frontend
+
 ```bash
 npm install
 npm run dev
 ```
-Open `http://localhost:3000` to view the local application.
+
+Open `http://localhost:3000` in your browser:
+- `/` — Portfolio Home
+- `/archive` — Engineering Archive, Validated Certifications & Media Gallery
+- `/zanqir` — Zanqir Venture Showcase & Private Beta Waitlist
+- `/login` — Secure Admin Studio Sign In
+- `/admin` — Dual-Theme Admin Studio (requires authenticated allowlisted admin session)
 
 ---
 
-## 🔒 Security & Exclusions
+## Verification & Quality Checks
 
-*   All database tables are protected by strict **Row Level Security (RLS)** policies. Write permissions are restricted exclusively to authenticated administrators, while read permissions are open to the public.
-*   Local environment credentials (`.env.local`) are explicitly excluded from version control in `.gitignore` to prevent secret leaks.
+- **Backend unit tests:** `cargo test --manifest-path backend/Cargo.toml`
+- **Frontend typecheck:** `npx tsc --noEmit`
+- **Production build:** `npm run build`
 
 ---
 
-## ☁️ Vercel Deployment
+## Reference Documentation
 
-1. Import your repository into **Vercel**.
-2. Configure the environment variables on Vercel:
-    - Add `NEXT_PUBLIC_SUPABASE_URL`
-    - Add `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-    - Add `SUPABASE_SERVICE_ROLE_KEY`
-3. Click **Deploy**. Vercel will build and host your portfolio globally.
+- API Contract: [`docs/api-contract.md`](docs/api-contract.md)
+- Dual-Theme Design Specification: [`docs/stitch-design-spec.md`](docs/stitch-design-spec.md)
+- Security Audit & Hardening Checklist: [`docs/security-audit.md`](docs/security-audit.md)

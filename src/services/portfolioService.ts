@@ -1,253 +1,231 @@
-import { supabase } from '@/lib/supabaseClient';
+import { ApiError, apiGet, apiPost, isApiError } from '@/lib/api';
+import type {
+  Achievement,
+  ApiEnvelope,
+  Certification,
+  ContactSubmissionInput,
+  GalleryItem,
+  OkResponse,
+  PortfolioBundle,
+  Profile,
+  Project,
+  TimelineEvent,
+} from '@/lib/types';
 
-export interface Project {
-  id: string;
-  title: string;
-  description: string;
-  tech_stack: string[];
-  image_url: string;
-  live_url?: string;
-  github_url?: string;
-  featured: boolean;
-  category?: 'flagship' | 'hackathon' | 'small' | string;
-  created_at?: string;
+export type {
+  Achievement,
+  Certification,
+  ContactMessage,
+  ContactSubmissionInput,
+  GalleryItem,
+  PortfolioBundle,
+  Profile,
+  Project,
+  ProjectCategory,
+  TimelineEvent,
+} from '@/lib/types';
+
+export type ContactForm = ContactSubmissionInput;
+
+const VISITOR_STORAGE_KEY = 'ds_visitor_id';
+const SAFE_VISITOR_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+const SAFE_PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const SAFE_PAGE_PATH_RE = /^\/[A-Za-z0-9/_-]*$/;
+
+function generateSecureVisitorId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return 'anonymous';
 }
 
-export interface Certification {
-  id: string;
-  title: string;
-  issuer: string;
-  issue_date: string;
-  certificate_url?: string;
-  image_url: string;
-  created_at?: string;
+export function getOrCreateVisitorId(): string {
+  if (typeof window === 'undefined') return 'anonymous';
+  try {
+    const existing = window.sessionStorage.getItem(VISITOR_STORAGE_KEY);
+    if (existing && SAFE_VISITOR_ID_RE.test(existing)) {
+      return existing;
+    }
+    const created = generateSecureVisitorId();
+    window.sessionStorage.setItem(VISITOR_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return generateSecureVisitorId();
+  }
 }
 
-export interface GalleryItem {
-  id: string;
-  image_url: string;
-  title: string;
-  category: string;
-  description?: string;
-  created_at?: string;
-}
-
-export interface Achievement {
-  id: string;
-  title: string;
-  description: string;
-  date: string;
-  image_url?: string;
-  created_at?: string;
-}
-
-export interface TimelineEvent {
-  id: string;
-  role: string;
-  company: string;
-  description: string;
-  order_index: number;
-  created_at?: string;
-}
-
-export interface Profile {
-  id: string;
-  name: string;
-  avatar_url: string;
-  created_at?: string;
-}
-
-export interface ContactForm {
-  name: string;
-  email: string;
-  subject?: string;
-  message: string;
+export interface ContactSubmitResult {
+  success: boolean;
+  message?: string;
+  error?: string;
+  code?: string;
+  status?: number;
+  retryAfterSeconds?: number | null;
 }
 
 export const portfolioService = {
-  // Projects
+  async getPortfolio(): Promise<PortfolioBundle> {
+    const res = await apiGet<ApiEnvelope<PortfolioBundle>>('/portfolio', {
+      retryOn401: false,
+    });
+    return res.data;
+  },
+
   async getProjects(): Promise<Project[]> {
-    const { data, error } = await supabase
-      .from('projects')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      console.error('Error fetching projects:', error);
-      return [];
-    }
-    return data || [];
+    const res = await apiGet<ApiEnvelope<Project[]>>('/projects', {
+      retryOn401: false,
+    });
+    return res.data;
   },
 
-  // Certificates
+  async getCertifications(): Promise<Certification[]> {
+    const res = await apiGet<ApiEnvelope<Certification[]>>('/certifications', {
+      retryOn401: false,
+    });
+    return res.data;
+  },
+
+  /** Backwards-compatible alias for `getCertifications()` */
   async getCertificates(): Promise<Certification[]> {
-    const { data, error } = await supabase
-      .from('certifications')
-      .select('*')
-      .order('issue_date', { ascending: false });
-
-    if (error) {
-      console.error('Error fetching certifications:', error);
-      return [];
-    }
-    return data || [];
+    return this.getCertifications();
   },
 
-  // Gallery
   async getGallery(): Promise<GalleryItem[]> {
-    const { data, error } = await supabase
-      .from('gallery')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      console.error('Error fetching gallery:', error);
-      return [];
-    }
-    return data || [];
+    const res = await apiGet<ApiEnvelope<GalleryItem[]>>('/gallery', {
+      retryOn401: false,
+    });
+    return res.data;
   },
 
-  // Achievements
   async getAchievements(): Promise<Achievement[]> {
-    const { data, error } = await supabase
-      .from('achievements')
-      .select('*')
-      .order('date', { ascending: false });
-
-    if (error) {
-      console.error('Error fetching achievements:', error);
-      return [];
-    }
-    return data || [];
+    const res = await apiGet<ApiEnvelope<Achievement[]>>('/achievements', {
+      retryOn401: false,
+    });
+    return res.data;
   },
 
-  // Contact form submission
-  async submitContactForm(form: ContactForm): Promise<{ success: boolean; error?: string }> {
-    const { error } = await supabase
-      .from('contacts')
-      .insert([form]);
-
-    if (error) {
-      console.error('Error submitting contact form:', error);
-      return { success: false, error: error.message };
-    }
-    return { success: true };
-  },
-
-  // Analytics - Track Page View
-  async trackPageView(pagePath: string, visitorId?: string): Promise<void> {
-    const { error } = await supabase
-      .from('page_views')
-      .insert([{ page_path: pagePath, visitor_id: visitorId || 'anonymous' }]);
-
-    if (error) {
-      console.error('Error tracking page view:', error);
-    }
-  },
-
-  // Analytics - Track Project View
-  async trackProjectView(projectId: string, visitorId?: string): Promise<void> {
-    const { error } = await supabase
-      .from('project_views')
-      .insert([{ project_id: projectId, visitor_id: visitorId || 'anonymous' }]);
-
-    if (error) {
-      console.error('Error tracking project view:', error);
-    }
-  },
-
-  // Timeline Event CRUD
   async getTimelineEvents(): Promise<TimelineEvent[]> {
-    const { data, error } = await supabase
-      .from('timeline')
-      .select('*')
-      .order('order_index', { ascending: true });
-
-    if (error) {
-      console.error('Error fetching timeline events:', error);
-      return [];
-    }
-    return data || [];
+    const res = await apiGet<ApiEnvelope<TimelineEvent[]>>('/timeline', {
+      retryOn401: false,
+    });
+    return res.data;
   },
 
-  async addTimelineEvent(event: Omit<TimelineEvent, 'id' | 'created_at'>): Promise<{ success: boolean; error?: string }> {
-    const { error } = await supabase
-      .from('timeline')
-      .insert([event]);
-
-    if (error) {
-      console.error('Error adding timeline event:', error);
-      return { success: false, error: error.message };
-    }
-    return { success: true };
+  /** Alias for `getTimelineEvents()` */
+  async getTimeline(): Promise<TimelineEvent[]> {
+    return this.getTimelineEvents();
   },
 
-  async updateTimelineEvent(id: string, event: Partial<Omit<TimelineEvent, 'id' | 'created_at'>>): Promise<{ success: boolean; error?: string }> {
-    const { error } = await supabase
-      .from('timeline')
-      .update(event)
-      .eq('id', id);
-
-    if (error) {
-      console.error('Error updating timeline event:', error);
-      return { success: false, error: error.message };
-    }
-    return { success: true };
-  },
-
-  async deleteTimelineEvent(id: string): Promise<{ success: boolean; error?: string }> {
-    const { error } = await supabase
-      .from('timeline')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      console.error('Error deleting timeline event:', error);
-      return { success: false, error: error.message };
-    }
-    return { success: true };
-  },
-
-  // Profile CRUD
   async getProfile(): Promise<Profile | null> {
-    const { data, error } = await supabase
-      .from('profile')
-      .select('*')
-      .limit(1)
-      .single();
-
-    if (error) {
-      console.error('Error fetching profile:', error);
-      return null;
-    }
-    return data;
+    const res = await apiGet<ApiEnvelope<Profile | null>>('/profile', {
+      retryOn401: false,
+    });
+    return res.data;
   },
 
-  async updateProfile(avatarUrl: string): Promise<{ success: boolean; error?: string }> {
-    // Check if profile exists first
-    const current = await this.getProfile();
-    if (current) {
-      const { error } = await supabase
-        .from('profile')
-        .update({ avatar_url: avatarUrl })
-        .eq('id', current.id);
+  /**
+   * Direct contact submission throwing `ApiError` on failure.
+   */
+  async submitContact(form: ContactSubmissionInput): Promise<OkResponse> {
+    return apiPost<OkResponse>(
+      '/contact',
+      {
+        name: form.name.trim(),
+        email: form.email.trim(),
+        ...(form.subject?.trim() ? { subject: form.subject.trim() } : {}),
+        message: form.message.trim(),
+        website: form.website ?? '',
+      },
+      { retryOn401: false }
+    );
+  },
 
-      if (error) {
-        console.error('Error updating profile:', error);
-        return { success: false, error: error.message };
+  /**
+   * Result-object contact submission helper returning sanitized feedback + rate-limit metadata.
+   */
+  async submitContactForm(form: ContactSubmissionInput): Promise<ContactSubmitResult> {
+    try {
+      const res = await this.submitContact(form);
+      return {
+        success: true,
+        message: res.message || 'Transmission received.',
+      };
+    } catch (err) {
+      if (isApiError(err)) {
+        return {
+          success: false,
+          error: err.message,
+          code: err.code,
+          status: err.status,
+          retryAfterSeconds: err.retryAfterSeconds,
+        };
       }
-      return { success: true };
-    } else {
-      // If not exist, insert it
-      const { error } = await supabase
-        .from('profile')
-        .insert([{ name: 'Deepinder Singh', avatar_url: avatarUrl }]);
-
-      if (error) {
-        console.error('Error creating profile:', error);
-        return { success: false, error: error.message };
-      }
-      return { success: true };
+      return {
+        success: false,
+        error: 'Unable to send message right now. Please try again shortly.',
+      };
     }
-  }
+  },
+
+  /**
+   * Non-blocking page-view telemetry (`POST /api/v1/analytics/page-view`).
+   */
+  async trackPageView(pagePath: string, visitorId?: string): Promise<void> {
+    if (
+      !pagePath ||
+      pagePath.length > 256 ||
+      pagePath.includes('..') ||
+      pagePath.includes('//') ||
+      !SAFE_PAGE_PATH_RE.test(pagePath)
+    ) {
+      return;
+    }
+    const vid =
+      visitorId && SAFE_VISITOR_ID_RE.test(visitorId)
+        ? visitorId
+        : getOrCreateVisitorId();
+    try {
+      await apiPost<OkResponse>(
+        '/analytics/page-view',
+        { page_path: pagePath, visitor_id: vid },
+        { retryOn401: false }
+      );
+    } catch (err) {
+      if (!(err instanceof ApiError)) {
+        // Non-critical telemetry; do not interrupt UI rendering
+      }
+    }
+  },
+
+  /**
+   * Non-blocking project-view telemetry (`POST /api/v1/analytics/project-view`).
+   * Rejects fake `default-*` placeholder IDs before network dispatch.
+   */
+  async trackProjectView(projectId: string, visitorId?: string): Promise<void> {
+    if (
+      !projectId ||
+      projectId.startsWith('default-') ||
+      !SAFE_PROJECT_ID_RE.test(projectId)
+    ) {
+      return;
+    }
+    const vid =
+      visitorId && SAFE_VISITOR_ID_RE.test(visitorId)
+        ? visitorId
+        : getOrCreateVisitorId();
+    try {
+      await apiPost<OkResponse>(
+        '/analytics/project-view',
+        { project_id: projectId, visitor_id: vid },
+        { retryOn401: false }
+      );
+    } catch {
+      // Non-critical telemetry; do not interrupt UI rendering
+    }
+  },
 };

@@ -1,0 +1,7 @@
+target
+.env
+.env.*
+!.env.example
+.site-settings.json
+*.log
+run-dev.ps1
